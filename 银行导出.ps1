@@ -44,6 +44,13 @@ try {
     # ---------- 1. 找到已登录的银行标签页（会话有效优先） ----------
     $TID = $null
     $tabs = @(Get-CdpTargets "u.ebank.cmbchina.com")
+    if (-not ($tabs | Where-Object { $_.type -eq 'page' })) {
+        Write-Host "== 没有银行标签页，自动新开一个..."
+        try { $null = Invoke-RestMethod -Method Put "http://127.0.0.1:$Port/json/new?$IndexUrl" -TimeoutSec 10 }
+        catch { throw "无法自动新开银行标签页: $_" }
+        Start-Sleep 8
+        $tabs = @(Get-CdpTargets "u.ebank.cmbchina.com")
+    }
     foreach ($t in ($tabs | Where-Object { $_.type -eq 'page' -and $_.url -like "*Login/Index.aspx*" })) {
         $chk = Invoke-CdpEval $t.id (Get-Content -Raw -Encoding UTF8 "$JsDir\bank_session_check.js") 20000
         if ($chk.value -and $chk.value.menuAnchors -gt 0) { $TID = $t.id; break }
@@ -134,7 +141,8 @@ try {
         Start-Sleep 8
         $chk = Invoke-CdpEval $new.id (Get-Content -Raw -Encoding UTF8 "$JsDir\bank_session_check.js") 20000
         if (-not $chk.value -or $chk.value.menuAnchors -le 0) {
-            throw "银行会话已过期且无法自动恢复：请在 Edge 手动新开标签页登录招行 U-BANK 后重试"
+            try { Invoke-CdpNavigate $new.id "https://u.ebank.cmbchina.com/CmbBank_FB/UI/Login/FBPOPLogin.aspx" } catch {}
+            throw "银行会话已过期：已打开 FBPOPLogin 登录页，请登录后重跑"
         }
         if ($OldId) { try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/json/close/$OldId" -TimeoutSec 5 } catch {} }
         Write-Host "== 已恢复，新标签页 $($new.id)"
@@ -143,7 +151,12 @@ try {
 
     if (-not $TID) {
         $t = $tabs | Where-Object { $_.type -eq 'page' } | Select-Object -First 1
-        if (-not $t) { throw "没有已打开的招行 U-BANK 标签页，请先打开并登录" }
+        if (-not $t) { throw "没有已打开的招行 U-BANK 标签页，且自动新开失败" }
+        $chk = $null
+        try { $chk = Invoke-CdpEval $t.id (Get-Content -Raw -Encoding UTF8 "$JsDir\bank_session_check.js") 20000 } catch {}
+        if ($chk.value -and $chk.value.hasLoginHint) {
+            throw "银行会话已过期：请在已打开的招行 U-BANK 标签页完成登录后重跑"
+        }
         $TID = Open-FreshBankTab $t.id
     }
     Write-Host "== 目标标签页 $TID"

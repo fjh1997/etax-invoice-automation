@@ -48,7 +48,16 @@ try {
     $tabs = Get-CdpTargets "dppt.zhejiang.chinatax.gov.cn"
     $tab = $tabs | Where-Object { $_.url -like "*invoice-query/invoice-query*" } | Select-Object -First 1
     if (-not $tab) { $tab = $tabs | Where-Object { $_.type -eq 'page' } | Select-Object -First 1 }
-    if (-not $tab) { throw "没有已打开的电子税务局(dppt)标签页，请先打开并登录" }
+    if (-not $tab) {
+        Write-Host "== 没有税务局标签页，自动新开一个..."
+        try { $null = Invoke-RestMethod -Method Put "http://127.0.0.1:$Port/json/new?https://dppt.zhejiang.chinatax.gov.cn:8443/invoice-query/invoice-query" -TimeoutSec 10 }
+        catch { throw "无法自动新开税务局标签页: $_" }
+        Start-Sleep 10
+        $tabs = Get-CdpTargets "dppt.zhejiang.chinatax.gov.cn"
+        $tab = $tabs | Where-Object { $_.url -like "*invoice-query/invoice-query*" } | Select-Object -First 1
+        if (-not $tab) { $tab = $tabs | Where-Object { $_.type -eq 'page' } | Select-Object -First 1 }
+    }
+    if (-not $tab) { throw "没有已打开的电子税务局(dppt)标签页，且自动新开失败，请先打开并登录" }
     $TID = $tab.id
     Write-Host "== 目标页 $($tab.url)"
     # 激活到前台，防止后台计时器节流导致异步流程假死
